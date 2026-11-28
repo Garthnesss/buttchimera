@@ -3,7 +3,12 @@
 Last updated: Nov 28, 2026 (13:35 PST)
 
 ## Phase
-**All v1 milestones complete and installed on Garth's Mac — awaiting his hands-on test in Ableton Live.** Everything is pushed to `Garthnesss/buttchimera`.
+**v1.1 installed on Garth's Mac and pushed @ `773aeb1` — awaiting his hands-on test in Ableton Live.** v1 verdict (Nov 28): "sounds good" — his two asks (pitched playing, more butt detail) are the v1.1 changes below.
+
+## v1.1 (Nov 28, `773aeb1`)
+- **Pitched mode** (new `flatus_call` option): MIDI notes gate the held voice at pitch. Measured first: f0 ≈ 138.5/size Hz (size is the lever; tone/gas don't tune reliably, rejected on data). Note→size via a calibration table + velocity (gate^0.22) compensation; legato retune upward, downward steps re-articulate (pocket refill). **Playable range MIDI 45–56 (A2–G♯3), every semitone rendered through the real plugin path within ±57 cents** (threshold ±100). Honest quirks, documented in the panel: notes scoop up into pitch, a fill sustains ~2 s, keys outside 45–56 clamp.
+- **Detailed butt:** polar wireframe mesh in each cheek, under-cheek folds, sacral arc, articulated cleft, structured hole (fold spokes + pucker ticks). Captures: `captures/buttview2-idle.png`, `buttview2-call.png`.
+- Rebuilt + reinstalled on the Mac Nov 28 14:52 (all three bundles, signature OK).
 
 ## Verified state
 - **M0 — Clone + docs:** pushed @ `cb4f6c3`; Mac copy at `~/Projects/ButtChimera`.
