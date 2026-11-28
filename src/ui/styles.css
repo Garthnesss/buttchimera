@@ -2909,3 +2909,33 @@ html.in-browser .resize-grip {
 .in-plugin .ipa-chart .ipa-empty {
   height: 18px;
 }
+
+/* ButtChimera: preset call pads overlaid on the wireframe butt stage */
+.butt-calls {
+  position: absolute;
+  left: 50%;
+  bottom: 34px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  z-index: 3;
+}
+.butt-call {
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--blue, #4da3ff);
+  background: rgba(0, 0, 0, 0.55);
+  color: var(--blue, #4da3ff);
+  cursor: pointer;
+}
+.butt-call.on {
+  background: var(--amber, #ffb84d);
+  border-color: var(--amber, #ffb84d);
+  color: #000;
+}

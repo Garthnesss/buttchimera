@@ -309,3 +309,49 @@ fn rectal_distension_opens_the_internal_sphincter_zone() {
     let early = full(0.02);
     assert!(source(&early, "ias") < 1.0 && source(&low, "ias") > 15.0, "internal sphincter: {} at 150 mL, {} at 20 mL (cmH₂O)", source(&early, "ias"), source(&low, "ias"));
 }
+
+/// Spectral centroid (Hz) of the loudest 2048 samples, by direct DFT (test-only helper).
+fn centroid(x: &[f32]) -> f64 {
+    let w: Vec<f64> = x.chunks(480).map(rms).collect();
+    let top = w.iter().cloned().fold(0.0, f64::max);
+    let at = w.iter().position(|r| *r > top * 0.5).unwrap() * 480;
+    let seg = &x[at..(at + 2048).min(x.len())];
+    let n = seg.len();
+    let (mut num, mut den) = (0.0, 0.0);
+    for k in 1..n / 2 {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, &v) in seg.iter().enumerate() {
+            let a = -2.0 * std::f64::consts::PI * (k * i) as f64 / n as f64;
+            re += v as f64 * a.cos();
+            im += v as f64 * a.sin();
+        }
+        let m = (re * re + im * im).sqrt();
+        num += k as f64 * FS / n as f64 * m;
+        den += m;
+    }
+    num / den
+}
+
+#[test]
+fn hole_shape_reshapes_the_sound() {
+    // ButtChimera's control: a tight, high event (squeak-like) rendered at the two hole-shape
+    // extremes and at the default. The default must match the stock geometry's f0 closely
+    // (it is bit-exact by construction), and the extremes must measurably move the sound —
+    // f0 or spectral centroid — while staying finite.
+    let base = [("gas", 20.0), ("eas", 40.0), ("push", 50.0), ("spread", 0.0)];
+    let render = |shape: f64| {
+        let mut kv: Vec<(&str, f64)> = base.to_vec();
+        kv.push(("hole_shape", shape));
+        hold(&kv, 1.0).0
+    };
+    let (slit, stock, pucker) = (render(-1.0), render(0.0), render(1.0));
+    for x in [&slit, &stock, &pucker] {
+        assert!(x.iter().all(|v| v.is_finite()), "non-finite render");
+        assert!(rms(x) > 0.001, "silent render");
+    }
+    let (c_slit, c_stock, c_pucker) = (centroid(&slit), centroid(&stock), centroid(&pucker));
+    let differ = slit != stock && pucker != stock;
+    let moved = (c_slit - c_pucker).abs() / c_slit.max(c_pucker) > 0.08;
+    assert!(differ, "hole_shape renders are sample-identical to stock");
+    assert!(moved, "hole_shape moved the centroid too little: slit {c_slit:.0} Hz, stock {c_stock:.0} Hz, puckered {c_pucker:.0} Hz");
+}

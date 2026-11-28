@@ -62,6 +62,7 @@ const GAS: usize = 3;
 const SPREAD: usize = 4;
 const SIZE: usize = 5;
 const MUCUS: usize = 6;
+const SHAPE: usize = 7;
 
 /// Smallest and largest body scale (linear, 1 = adult). The tubes get their section counts at the
 /// smallest, so every size keeps the FDTD's stability limit.
@@ -579,33 +580,47 @@ impl CreatureSim for Flatus {
         }
         self.ias = js_max(0.0, p[IAS]) * CMH2O * (1.0 - self.rair);
         self.adhesion = js_max(0.0, p[MUCUS]) * KPA;
-        let slit = SLIT_LEN * s;
+        // Hole shape (ButtChimera's first-class control): the closed canal's cross-section
+        // morphs between a wide thin slit (q < 0) and a puckered, near-round hole (q > 0) at
+        // roughly constant ring cross-section: the slit length ℓ and the ring height H trade
+        // against each other (ℓ·H constant), so the same tissue is reshaped, not added. The
+        // reshaped ℓ and H flow into everything the slit already drives — the lips' displaced
+        // mass (lip_mass), the muscles' short-range stiffness (active_stiffness ∝ ℓ), the
+        // opening chord (lip.width) and the port's duct geometry — and a puckered hole's duct
+        // resistance morphs from the slit law (R ∝ w²) towards a round duct's (slit width → 0
+        // in PortSpec is a round duct). At q = 0 every factor is exactly 1 and the engine is
+        // bit-identical to the stock creature.
+        let q = js_max(-1.0, js_min(1.0, p[SHAPE]));
+        let slit_f = exp(-0.5 * q);
+        let height_f = exp(0.5 * q);
+        let round_f = 1.0 - 0.6 * js_max(0.0, q);
+        let slit = SLIT_LEN * s * slit_f;
         // the distal ring: the subcutaneous external sphincter alone. Mass: the displaced tissue's;
         // stiffness: the relaxed canal's plus the sphincter's short-range stiffness; at rest its
         // closing pressure presses the slit shut. The gap h is twice each face's displacement Δr, so
         // h'' = (2/m)·Δp − ω²(h − h₀) and the rest gap is twice the preload −P/k.
         let close = self.eas;
-        let k = PASSIVE_STIFFNESS + active_stiffness(close, RING_RADIUS * s, slit);
-        let mass = lip_mass(VALVE_LEN * s, slit);
+        let k = PASSIVE_STIFFNESS * slit_f + active_stiffness(close, RING_RADIUS * s, slit);
+        let mass = lip_mass(VALVE_LEN * s * height_f, slit);
         let lip = &mut self.lip;
         lip.f = sqrt(k / mass) / (2.0 * PI);
         lip.surface_per_mass = 2.0 / mass;
         lip.h0 = -2.0 * close / k;
         lip.width = slit;
-        self.net.set_port_geometry(self.valve, VALVE_LEN * s, slit);
+        self.net.set_port_geometry(self.valve, VALVE_LEN * s * height_f, slit * round_f);
         // the internal sphincter's zone: closed by the internal sphincter, the anal cushions and
         // the external sphincter's deep and superficial parts; each muscle ring adds its own
         // short-range stiffness (the cushions only press)
         let ext = EAS_UPPER_SHARE * self.eas;
         let close_u = self.ias + CUSHION_PRESSURE * CMH2O + ext;
-        let k_u = PASSIVE_STIFFNESS + active_stiffness(self.ias, IAS_RADIUS * s, slit) + active_stiffness(ext, RING_RADIUS * s, slit);
-        let mass_u = lip_mass(IAS_ZONE_LEN * s, slit);
+        let k_u = PASSIVE_STIFFNESS * slit_f + active_stiffness(self.ias, IAS_RADIUS * s, slit) + active_stiffness(ext, RING_RADIUS * s, slit);
+        let mass_u = lip_mass(IAS_ZONE_LEN * s * height_f, slit);
         let up = &mut self.upper;
         up.f = sqrt(k_u / mass_u) / (2.0 * PI);
         up.surface_per_mass = 2.0 / mass_u;
         up.h0 = -2.0 * close_u / k_u;
         up.width = slit;
-        self.net.set_port_geometry(self.upper_port, IAS_ZONE_LEN * s, slit);
+        self.net.set_port_geometry(self.upper_port, IAS_ZONE_LEN * s * height_f, slit * round_f);
         if !self.lips_settled {
             self.lip.settle();
             self.upper.settle();
@@ -798,6 +813,10 @@ pub fn def() -> CreatureDef {
             // the cohesive strength of the mucus between the canal's faces: 0 (dry) to 3 kPa,
             // intestinal mucus (Mortazavi & Smart 1994, via Bhattacharya & Siegmund 2014)
             ParamDef::new("mucus", "Mucus adhesion", 0.0, 3.0, 0.0).unit("kPa").smooth(0.05),
+            // ButtChimera's hole-shaping control: −1 a wide thin slit, 0 the stock slit,
+            // +1 a puckered near-round hole; the slit length and ring height trade at
+            // constant ℓ·H (see the control loop). Default 0 = bit-exact stock.
+            ParamDef::new("hole_shape", "Hole shape", -1.0, 1.0, 0.0).smooth(0.05),
         ],
         // Every call sets its controls first, lets them settle (the gas control smooths over 10
         // ms), starts a new event with "!fill" at 0.1 s, then pushes, and holds its controls for

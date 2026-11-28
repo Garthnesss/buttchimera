@@ -19,6 +19,19 @@ export interface CreatureVisual {
 }
 
 export const CREATURE_VISUALS: Record<string, CreatureVisual> = {
+  "flatulence": {
+    // thumbnail/tube-lane data only: the stage itself is ButtView's wireframe butt
+    view: { x0: -8, x1: 8, y0: -6, y1: 6 },
+    silhouette: [[-6.5, 1.5], [-5.5, 4.2], [-2.5, 5.4], [0, 5.0], [2.5, 5.4], [5.5, 4.2], [6.5, 1.5], [5.8, -2.0], [3.0, -4.6], [0.8, -3.4], [0, -4.2], [-0.8, -3.4], [-3.0, -4.6], [-5.8, -2.0]],
+    tubes: [
+      { tube: "rectum", path: [[0, 5.2], [0, 3.2]], label: "Rectum" },
+      { tube: "junction", path: [[0, 3.2], [0, 2.2]], label: "Junction" },
+      { tube: "margin", path: [[0, 0.6], [0, -0.6]], label: "Margin" },
+      { tube: "cleft", path: [[0, -0.6], [0, -3.4]], label: "Cleft" },
+    ],
+    tubeScale: 1.6,
+    sources: [{ key: "sphincter", at: [0, 1.4], label: "Sphincter" }, { key: "cheeks", at: [0, -1.8], label: "Cheeks" }],
+  },
   "songbird": {
     view: { x0: -4, x1: 14, y0: -6, y1: 8 },
     silhouette: [[-3.2, -1.2], [-1.6, -3.4], [1.6, -4.6], [5.2, -4.4], [7.8, -2.6], [9.0, -0.4], [9.6, 1.8], [10.4, 2.4], [12.8, 2.6], [10.6, 3.0], [9.8, 3.6], [9.2, 4.6], [7.6, 5.2], [6.0, 4.6], [4.2, 2.8], [2.0, 2.0], [-0.2, 1.6], [-3.6, 1.4], [-3.4, 0.2]],
