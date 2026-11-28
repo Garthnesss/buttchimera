@@ -1,10 +1,10 @@
-# AGENTS.md — ElfChimera
+# AGENTS.md — ButtChimera
 
-Antigravity, Muse Code, Claude Code, and Codex read this file as project rules when working in `/Users/gerth/Projects/ElfChimera`.
+Antigravity, Muse Code, Claude Code, and Codex read this file as project rules when working in `/Users/gerth/Projects/ButtChimera`.
 
 ## Project Grounding (Read First)
 
-1. `PROJECT_TRUTH.md` — ElfChimera vision, side-by-side Ableton plugin identity, and selectable physics rules.
+1. `PROJECT_TRUTH.md` — ButtChimera vision, physical-modeling rules, and the geometry-is-the-sound invariant.
 2. `ARCHITECTURE.md` — Rust crate layout, mathematical models for each selectable physics option, WASM ABI, and plugin bridge.
 3. `ROADMAP.md` — Sequenced milestones and upcoming features.
 4. `STATUS.md` — Chronological verified build, test, and commit log.

@@ -1,50 +1,26 @@
-# ElfChimera — Roadmap
+# ButtChimera — Roadmap
 
-Current product & acoustic direction lives in `PROJECT_TRUTH.md` and `ARCHITECTURE.md`.
+Phases are gated on verification, not dates.
 
-## Milestone 0 — Repo Bootstrap & Upstream Import (DONE 2026-11-26)
-- [x] Clone `Garthnesss/ElfChimera` into `/Users/gerth/Projects/ElfChimera`, attach `upstream` (`jamesondh/chimera-vocal-synth`), and merge upstream history (`1beb677`).
-- [x] Establish the four core project documents (`PROJECT_TRUTH.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `STATUS.md`) plus `AGENTS.md`.
+## Milestone 0 — Clone & canonical docs (DONE Nov 28, 2026, local only)
+- ElfChimera cloned to the local ButtChimera working copy; four canonical docs rewritten for the new design.
+- Done when: docs exist and match Garth's stated direction. ✅ (not yet pushed — push waits for Garth's go)
 
-## Milestone 1 — Selectable 1970s–1990s Physics Suite & Ableton Plugin (`ElfChimera`) (DONE 2026-11-27)
-- [x] **Plugin Identity (`ElfChimera`)**: Rebrand plugin bundle/IDs (`ElfChimera.component`, `ElfChimera.vst3`, `ElfChimera.clap`, `com.elfworks.elfchimera`, AU `ElCh` / `ElfW`) so `ElfChimera` runs side-by-side with upstream `CHIMERA` in Ableton Live.
-- [x] **Physics Engine #1 — Shadle '85 Fricative & Sublingual Model**:
-  - Dynamic `sublingual` side-branch cavity in `HumanAirway` gated by `FricativeModel::Shadle85` and tongue-blade elevation.
-  - Incisor crown baffle narrowing the dental channel at `teeth_x`.
-  - Three-regime dipole gains (incisor obstacle vs. palatal/velar grazing wall-jet vs. lip spoiler) + 4-pole ($-24\text{ dB/oct}$) Strouhal jet rolloff.
-- [x] **Physics Engine #2 — Kirchhoff–Sondhi '87 Visco-Thermal Losses**:
-  - Passive time-domain $\sqrt{\omega}$ high-frequency viscous branch shelf + AC-coupled thermal heat-conduction node shunt $G_t(\omega)$ in `AirwayNetwork`, gated by `LossModel::Kirchhoff87`.
-- [x] **Physics Engine #3 — Glottis (`Fant LF '85` + `Two-Mass '72/'95`) & `Sundberg '75` Resonance Tuning**:
-  - `GlottisModel::FantLf`: Exponential return-phase $e^{-\epsilon u}$ tail + asymmetric LF closing skew + pitch-tracking $O_q(f_0)$.
-  - `GlottisModel::TwoMass`: Self-oscillating Ishizaka–Flanagan / Story–Titze two-mass vocal folds with Pelorson mobile flow separation and calibrated MIDI pitch lock.
-  - `ResonanceTuning::Sundberg75`: Maeda jaw-to-tongue carriage coupling + automatic high-note $F_1 \ge f_0$ jaw/lip opening.
-- [x] **Full-Stack UI & Host Automation Wiring**:
-  - Wire `glottisModel`, `lossModel`, `fricativeModel`, and `resonanceTuning` across `VoiceSource` → `chimera-wasm` → `AudioWorklet` → `chimera-plugin` (`glottis_model`, `loss_model`, `fricative_model`, `res_tuning` stepped host params) → React UI (`Physics` encoder tab in `Sing` and `Play` modes).
-- [x] **Verification & Live Ableton Install**:
-  - All upstream `cargo test` golden & zero-allocation tests green in `Stock` mode + `physics_models` & `core` tests proving acoustic behavior, stability across sample rates (`32–96 kHz`), body-swap persistence, and zero allocations for all new physics modes.
-  - `bun run test` (121 Bun tests, 26,172 assertions), `bun run typecheck`, and `auval -v aumu ElCh ElfW` (`AU VALIDATION SUCCEEDED`) green.
-  - Built universal (`arm64` + `x86_64`) `ElfChimera.{clap,vst3,component}` and installed into `~/Library/Audio/Plug-Ins` alongside `CHIMERA`.
+## Milestone 1 — Port the flatus engine
+- Port upstream CHIMERA PR #66's `flatus.rs` creature + its tests into this tree (MIT, credited), adapted as a first-class instrument voice, not a Bestiary side-creature.
+- Done when: `cargo test --workspace` passes including the ported flatulence tests (continence, gas conservation, pitch rises with tone / falls with size, longer gas = longer event), and the CLI renders the preset family with measured f0/duration in the ranges the PR reported.
 
-## Milestone 2 — Wave A: Anatomy Warp, Supraglottic Growl/Belt & Studio Producer Rig (DONE 2026-11-27)
-- [x] **Decoupled Anatomy Warp (`tract_scale` & `pharynx_warp`)**:
-  - Continuous acoustic vocal-tract length scaling (`0.65× Elf/Pixie` ↔ `1.55× Giant`) decoupled from vocal-fold pitch/mass, Courant-clamped per tube (`pharynx`, `oral`, `nasal`, `piriform`) for unconditional FDTD stability across `32–192 kHz`.
-  - Non-uniform `pharynx_warp` (`0.65..1.45`) shifting pharynx-to-oral length ratio for independent $F_2/F_3$ speaker-character morphing.
-- [x] **Nonlinear Supraglottic Growl / Subharmonics (`growl`) & Oropharyngeal Belting (`belt`)**:
-  - Audio-rate `VentricularValve` aerodynamic oscillator (`sources/ventricular.rs`, *Titze 1988, 1994 / Bailly et al. 2010*) tuned near $f_0/2$ above the glottis, producing authentic rock/blues rasp and Tuvan *kargyraa* period-doubled subharmonics, pressure-coupled with `TwoMassGlottis`.
-  - Active `belt` constrictor (*Titze & Worley 2009*) narrowing the lower pharynx while flaring spread-lip mouth horn geometry and raising larynx height so $F_1$ tracks $2f_0$ on high chest/belt notes.
-- [x] **Sing Pre-Beat Vowel-on-Grid PDC (`sing_pdc`) & 3-Port Studio Mic Rig (`throat_mic`, `studio_mic`, `stereo_width`)**:
-  - Optional `180 ms` DAW Plugin Delay Compensation in `Sing` mode (`sing_pdc`, matching `BEAT_LATENCY`) that measures each syllable's exact consonant-cluster duration (`timing.last.0`), squeezes long clusters proportionally when needed, and schedules onsets *before* the beat while transport runs, locking every vowel nucleus to Ableton's grid while keeping live stopped-transport playing zero-latency.
-  - Separate differentiated radiation taps (`rad_lips`, `rad_nose`, `wall_rad`) in `AirwayNetwork` with `throat_mic` contact-mic sub-fundamental blend, global `studio_mic` proximity/compression across all modes, and 100% mono-compatible mid/side head-baffle `stereo_width`.
-- [x] **UI & Host Automation (`Morph` & `Studio` Encoder Pages)**:
-  - Exposed all Wave A controls as DAW-automatable parameters in `ChimeraParams` and on dedicated `Morph` / `Studio` / `Tone` / `Tongue` encoder pages in `Play` and `Sing` modes with zero layout regressions at `1120x800`.
+## Milestone 2 — Hole shaping v1
+- Aperture + tension + cheek spread as live, automatable controls on the web surface; hole *shape* (round ↔ slit ↔ puckered) as a valve-geometry parameter with a measured effect on the render.
+- Done when: a control sweep render set shows each control moving the measured features it claims to move (rendered audio proof, before/after), and no control is a disguised EQ.
 
-## Milestone 3 — Wave B: Multi-Throat Polyphony, Physical Talkbox & Bestiary Hybrids
-- [ ] **Multi-Throat Stereo Doubler & 4-Voice SATB Choir**:
-  - Dual-airway physical double-tracker (independent L/R throats with distinct drift seeds, micro-staggered consonant timing, and ±3% tract offset — zero comb filtering).
-  - 4-voice polyphonic SATB choir allocator (`Bass`, `Tenor`, `Alto`, `Soprano` bodies driven from chords or MPE channels).
-- [ ] **Sidechain Physical Talkbox (1973 Heil Talk Box in FDTD)**:
-  - Optional sidechain audio input layout injecting external Ableton synths/guitars/drums into the glottal port of the articulating 3D vocal tract.
-- [ ] **Bestiary in DAW & Syrinx-in-Human-Throat ("True Chimera")**:
-  - Expose `Bestiary` mode inside the DAW plugin and mount the dual-voice avian syrinx (`syrinx.rs`) or creature valves (`valves.rs`) as hybrid excitation sources inside the human vocal tract.
-- [ ] **Haskins Task-Dynamics & Active Obstruent Expansion**:
-  - Optional Tract-Variable Jacobian solver (`Saltzman & Munhall 1989`) + active voiced-stop pharyngeal expansion (`Rothenberg 1968`).
+## Milestone 3 — The wireframe butt
+- 3D wireframe butt view driven by engine telemetry; drag cheeks, pinch/stretch the hole, clench gesture; preset call pads.
+- Done when: a rendered capture shows the wireframe deforming from live telemetry while a render plays, and dragging the hole audibly reshapes a held event in a recorded before/after pair.
+
+## Milestone 4 — Plugin + validation
+- Rebrand the plugin shell (own bundle IDs, side-by-side with ElfChimera), then run upstream's 31-recording validation harness against this tree's model.
+- Done when: plugin loads in Live (auval/host check) and the validation report is written into `docs/` with real numbers, good or bad.
+
+## Explicitly later
+- Duet/multi-butt, MIDI "melodic" fart keyboard mapping beyond pitch-by-tone, mobile surface, smell-related anything.

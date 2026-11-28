@@ -1,6 +1,6 @@
-# ElfChimera
+# ButtChimera
 
-A physical-modeling voice synthesizer in the browser and DAW (`AUv2`, `VST3`, `CLAP`), forked from [CHIMERA](https://github.com/jamesondh/chimera-vocal-synth) to explore selectable classic 1960s–1990s acoustic & biomechanical voice models alongside the stock FDTD airway. Every sound comes from a simulated airway (lungs, vocal folds or syrinx, a branched vocal tract, sublingual cavity, lips, nose), not from samples.
+A physical-modeling **fart** synthesizer, cloned from [ElfChimera](https://github.com/Garthnesss/ElfChimera) (itself a fork of [CHIMERA](https://github.com/jamesondh/chimera-vocal-synth)) and retargeted from the vocal tract to the anorectum: pressurized gas, a self-oscillating sphincter valve, and a cheek-shaped resonant exit, played by shaping a wireframe butt. See `PROJECT_TRUTH.md` for the design. NOTE: the engine and UI in this first import are still ElfChimera's — the ButtChimera retarget is Milestones 1–3 in `ROADMAP.md`.
 
 ## Canonical Project Docs
 
