@@ -220,7 +220,7 @@ impl Default for ChimeraParams {
             flatus_size: FloatParam::new("Flatus Body Size", 1.0, FloatRange::Linear { min: 0.6, max: 1.25 }).with_step_size(0.01),
             flatus_mucus: FloatParam::new("Flatus Mucus", 0.0, FloatRange::Linear { min: 0.0, max: 3.0 }).with_step_size(0.05).with_unit(" kPa"),
             flatus_shape: FloatParam::new("Flatus Hole Shape", 0.0, FloatRange::Linear { min: -1.0, max: 1.0 }).with_step_size(0.01),
-            flatus_call: choice("Flatus Keys Play", 1, &["Squeak", "Rumble", "Staccato", "Clench", "Quiver", "Slow leak", "Held voice"]),
+            flatus_call: choice("Flatus Keys Play", 1, &["Squeak", "Rumble", "Staccato", "Clench", "Quiver", "Slow leak", "Held voice", "Pitched"]),
             settings: RwLock::new(Settings::default()),
             window: RwLock::new(bridge::WINDOW_DEFAULT),
         }
@@ -261,7 +261,7 @@ impl ChimeraParams {
             flatus_size: self.flatus_size.value(),
             flatus_mucus: self.flatus_mucus.value(),
             flatus_shape: self.flatus_shape.value(),
-            flatus_call: self.flatus_call.value().round().clamp(0.0, 6.0) as u8,
+            flatus_call: self.flatus_call.value().round().clamp(0.0, 7.0) as u8,
         }
     }
 }

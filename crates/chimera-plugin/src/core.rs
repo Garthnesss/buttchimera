@@ -14,7 +14,7 @@ use chimera::creatures::creature_by_id;
 use chimera::creatures::voice::{CreatureTelemetry, CreatureVoice};
 use chimera::control::singer::{Singer, syllables_from};
 use chimera::engine::{Engine, SUB_BLOCK};
-use chimera::math::{exp, midi_to_hz, pow};
+use chimera::math::{exp, ln, midi_to_hz, pow};
 use chimera::phonetics::Syllable;
 use chimera::phonetics::beatbox::{BEAT_PRESETS, BeatStep, parse_beat};
 use chimera::phonetics::sing::LiveSyllable;
@@ -104,6 +104,59 @@ pub enum Mode {
 pub const FLATUS_KEYS: [&str; 8] = ["push", "eas", "ias", "gas", "spread", "size", "mucus", "hole_shape"];
 /// The `flatus_call` value that means the keys hold the creature's voice instead of firing a call.
 pub const FLATUS_HELD: u8 = 6;
+/// The `flatus_call` value that means the keys play pitched notes: the held voice, with the
+/// note driving the creature's body size (see [`PITCHED_TABLE`]).
+pub const FLATUS_PITCHED: u8 = 7;
+
+/// Measured f0 of the flatulence held voice against body size — the pitched keys' calibration.
+/// Rendered through `CreatureVoice` at 48 kHz and measured with the repo's YIN on post-attack
+/// windows (0.3–1.3 s, aperiodicity < 0.15), the other controls in the pitched regime (push 7,
+/// eas 5, ias 0, gas 150 mL, spread 1). The sounding pitch is the airway's resonance, so it
+/// follows 1/size almost exactly (138.5 Hz at size 1). The other levers were measured and
+/// rejected as pitch controls: tone (eas) near threshold moves f0 weakly and unreliably
+/// (134→147 Hz over eas 3–8, then periodicity collapses), ias trims down erratically, and gas
+/// (60–300 mL) does not move f0 at all — it only buys duration and recoil.
+const PITCHED_TABLE: [(f64, f64); 13] = [
+    (0.60, 228.7), (0.65, 213.3), (0.70, 199.3), (0.75, 186.6), (0.80, 174.9), (0.85, 164.5),
+    (0.90, 155.2), (0.95, 146.4), (1.00, 138.5), (1.05, 131.3), (1.10, 124.2), (1.15, 118.6),
+    (1.25, 108.1),
+];
+
+/// Plugin-path trim on the calibrated sizes: through the Core at 44.1 kHz, with the gate
+/// compensation active and f0 read 0.45–1.05 s after the onset (the span the plugin test
+/// asserts), the raw table reads ≈80 cents flat — the calibration's longer, later windows
+/// catch more of the event's upward pitch drift. Measured on the scale test, Nov 2026.
+const PITCHED_SIZE_TRIM: f64 = 0.95;
+
+/// The body size at which the held voice sounds `f0` (Hz): log–log interpolation over
+/// [`PITCHED_TABLE`], clamped to its ends (≈108–229 Hz, MIDI 45–58).
+pub fn flatus_pitched_size(f0: f64) -> f64 {
+    let t = PITCHED_TABLE;
+    if f0 >= t[0].1 {
+        return t[0].0 * PITCHED_SIZE_TRIM;
+    }
+    if f0 <= t[t.len() - 1].1 {
+        return t[t.len() - 1].0 * PITCHED_SIZE_TRIM;
+    }
+    for w in t.windows(2) {
+        let (s0, f_hi) = w[0];
+        let (s1, f_lo) = w[1];
+        if f0 <= f_hi && f0 >= f_lo {
+            let u = (ln(f0) - ln(f_hi)) / (ln(f_lo) - ln(f_hi));
+            return s0 * pow(s1 / s0, u) * PITCHED_SIZE_TRIM;
+        }
+    }
+    1.0
+}
+
+/// The pitched keys' sounding range (Hz). The bottom is [`PITCHED_TABLE`]'s last entry; the
+/// top is the table's size-0.65 entry, because the sim clamps body size at 0.6 — the
+/// table's 0.60 row (228.7 Hz) is not reachable once the trim and gate compensation shrink
+/// the size sent. In notes: MIDI 45–56 (A2–G♯3), every semitone within ±100 cents in the
+/// plugin test; keys outside the range clamp to its nearest end.
+pub fn flatus_pitched_range() -> (f64, f64) {
+    (PITCHED_TABLE[PITCHED_TABLE.len() - 1].1, PITCHED_TABLE[1].1)
+}
 
 /// The sound a host note plays in Beatbox: General MIDI's drum kit on the ten mouth sounds.
 pub fn drum_pad(midi: u8) -> Option<&'static str> {
@@ -702,6 +755,20 @@ pub struct Core {
     flatus_idx: [usize; 8],
     /// keys holding the creature's voice (the `flatus_call` parameter at [`FLATUS_HELD`])
     flatus_keys: Vec<u8>,
+    /// the note the pitched regime rests on while no key is down: the bottom of the range,
+    /// whose size is the largest — a key press can only glide the body smaller from rest,
+    /// which raises the pocket pressure instead of collapsing it (see `press`)
+    pitched_note: u8,
+    /// the gate the current pitched note was pressed with (its pitch compensation input)
+    pitched_gate: f64,
+    /// samples left of a pitched re-articulation dip (a legato step to a bigger body: the
+    /// gate closes so the pocket can refill at the new size, then reopens)
+    pitched_dip: usize,
+    /// while a dip runs, the refill breathes deep: the fill's first blast expels part of
+    /// the pocket, so the gas target is boosted until the gate reopens (see `render`)
+    pitched_boost: bool,
+    /// the host sample rate (for the dip's length)
+    sample_rate: f64,
     /// the creature's telemetry, and the spare swapped with the editor's frame
     flatus_tele: CreatureTelemetry,
     flatus_spare: CreatureTelemetry,
@@ -788,6 +855,11 @@ impl Core {
             flatus,
             flatus_idx,
             flatus_keys: Vec::with_capacity(128),
+            pitched_note: 45,
+            pitched_gate: 1.0,
+            pitched_dip: 0,
+            pitched_boost: false,
+            sample_rate,
             flatus_tele,
             flatus_spare,
             tele_due: 0,
@@ -858,8 +930,69 @@ impl Core {
         // the MPE switch changes which channels bend what
         self.update_bend();
         // Flatus mode's controls follow their host parameters (a call sounding keeps the ones
-        // it automates until it ends: `CreatureVoice::set_params` sees to that)
+        // it automates until it ends: `CreatureVoice::set_params` sees to that). While
+        // Pitched is selected the creature instead lives in the notes' physical regime,
+        // resting on the last note played: the smoothed parameters are already there when a
+        // key goes down, so the gate never rises into the host's resting push and tone —
+        // that blast would blow the pocket out before the note could speak.
         let values = p.flatus_values();
+        let values = if p.flatus_call == FLATUS_PITCHED {
+            let note = self.flatus_keys.last().copied().unwrap_or(self.pitched_note);
+            self.pitched_values(values, note)
+        } else {
+            values
+        };
+        let mut pairs = [(0usize, 0.0f64); FLATUS_KEYS.len()];
+        for (i, pair) in pairs.iter_mut().enumerate() {
+            *pair = (self.flatus_idx[i], values[i]);
+        }
+        self.flatus.set_params(&pairs);
+    }
+
+    /// The pitched keys' physical regime for `note`, over the host's values (in
+    /// [`FLATUS_KEYS`] order): the near-threshold conditions the calibration was measured in.
+    /// The note's pitch is the body size from [`PITCHED_TABLE`], trimmed by the bend wheel
+    /// (±[`BEND_RANGE`] semitones, as the voice's bend); the push sits just past the opening
+    /// threshold, where the closure holds a clean tone instead of gaping; the internal
+    /// sphincter is coloanal-relaxed so it does not gate the note; gas is kept in the range
+    /// whose recoil speaks (pitch is gas-independent there) and the cheeks open enough not
+    /// to sputter. Mucus and hole shape stay the player's.
+    fn pitched_values(&self, host: [f64; 8], note: u8) -> [f64; 8] {
+        let bend_semis = (self.last_bend as f64 - 0.5) * 2.0 * BEND_RANGE;
+        let f0 = midi_to_hz(note as f64 + bend_semis);
+        let mut v = host;
+        v[0] = 7.0; // push (cmH₂O)
+        v[1] = 5.0; // eas: relaxed external sphincter
+        v[2] = 0.0; // ias: relaxed by the coloanal reflex
+        v[3] = v[3].clamp(80.0, 300.0); // gas (mL)
+        if self.pitched_boost {
+            v[3] = (v[3] * 1.35).min(300.0); // the refill's deep breath (see `pitched_boost`)
+        }
+        v[4] = v[4].max(0.35); // cheek spread
+        // body size: the pitch itself. A softer key (a lower gate) drives the pocket less
+        // and the note falls flat — measured f0 ∝ gate^0.22 across sizes 0.65–1.23 — so the
+        // size shrinks by the same factor to hold the pitch the key asked for. The sim's
+        // own size limits clamp the result (keys outside the range sound its nearest end).
+        v[5] = (flatus_pitched_size(f0) * pow(self.pitched_gate, 0.22)).clamp(0.6, 1.25);
+        v
+    }
+
+    /// Put the current pitched note's physical regime into the creature at once (a key going
+    /// down sets it before the gate rises, so the pocket fills at the note's size and gas).
+    fn apply_flatus_pitched(&mut self) {
+        if let Some(&note) = self.flatus_keys.last() {
+            self.apply_flatus_regime(note);
+        }
+    }
+
+    /// Put the resting note's regime into the creature (no key down: the body waits at the
+    /// bottom of the range, at the largest size).
+    fn apply_flatus_rest(&mut self) {
+        self.apply_flatus_regime(self.pitched_note);
+    }
+
+    fn apply_flatus_regime(&mut self, note: u8) {
+        let values = self.pitched_values(self.params.flatus_values(), note);
         let mut pairs = [(0usize, 0.0f64); FLATUS_KEYS.len()];
         for (i, pair) in pairs.iter_mut().enumerate() {
             *pair = (self.flatus_idx[i], values[i]);
@@ -984,9 +1117,32 @@ impl Core {
                 if call >= FLATUS_HELD {
                     // the held voice: the gate follows the key, harder with velocity; the
                     // creature fills a fresh pocket when the gate rises after rest
+                    let prev = self.flatus_keys.last().copied();
                     self.flatus_keys.retain(|&k| k != midi);
                     self.flatus_keys.push(midi);
-                    self.flatus.set_gate((velocity / 127.0).clamp(0.1, 1.0));
+                    if call == FLATUS_PITCHED {
+                        // The note's size goes in before the gate rises, so the pocket
+                        // fills at the note's pitch. A step to a SMALLER body (a higher
+                        // note) just glides: the pocket pressure rises as the body shrinks.
+                        // A step to a BIGGER body would collapse the pressure mid-event
+                        // (recoil ∝ 1/size³) and choke the note, so it re-articulates:
+                        // the gate dips, the size settles meanwhile, and the pocket
+                        // refills at the new size when the gate reopens (see `render`).
+                        self.pitched_note = midi;
+                        self.pitched_gate = (velocity / 127.0).clamp(0.35, 1.0);
+                        self.apply_flatus_pitched();
+                        if prev.is_some_and(|p| midi < p) {
+                            self.flatus.set_gate(0.0);
+                            self.pitched_boost = true;
+                            self.apply_flatus_pitched();
+                            self.pitched_dip = (1.2 * self.sample_rate) as usize;
+                        } else {
+                            self.pitched_dip = 0;
+                            self.flatus.set_gate(self.pitched_gate);
+                        }
+                    } else {
+                        self.flatus.set_gate((velocity / 127.0).clamp(0.1, 1.0));
+                    }
                 } else {
                     // a call is a course of the physical controls; velocity scales its gate,
                     // and the gate scales the push, so a harder key pushes harder
@@ -1005,9 +1161,33 @@ impl Core {
             Mode::Beatbox => {}
             // a call is a one-shot too; only a held key gates the creature
             Mode::Flatus => {
+                let was_last = self.flatus_keys.last() == Some(&midi);
                 self.flatus_keys.retain(|&k| k != midi);
                 if self.flatus_keys.is_empty() {
                     self.flatus.set_gate(0.0);
+                    self.pitched_dip = 0;
+                    self.pitched_boost = false;
+                    if self.params.flatus_call == FLATUS_PITCHED {
+                        // rest at the bottom of the range again, so the next key press
+                        // can only glide the body smaller (see `press`)
+                        self.pitched_note = 45;
+                        self.apply_flatus_rest();
+                    }
+                } else if self.params.flatus_call == FLATUS_PITCHED && was_last {
+                    // legato fallback: the key still held underneath sounds again — with
+                    // the same bigger-body rule as a fresh press
+                    let next = *self.flatus_keys.last().unwrap();
+                    self.pitched_note = next;
+                    self.apply_flatus_pitched();
+                    if next < midi {
+                        self.flatus.set_gate(0.0);
+                        self.pitched_boost = true;
+                        self.apply_flatus_pitched();
+                        self.pitched_dip = (1.2 * self.sample_rate) as usize;
+                    } else {
+                        self.pitched_dip = 0;
+                        self.flatus.set_gate(self.pitched_gate);
+                    }
                 }
             }
             Mode::Play => {
@@ -1039,6 +1219,8 @@ impl Core {
             self.flatus.stop_call();
             self.flatus.set_gate(0.0);
             self.flatus_keys.clear();
+            self.pitched_dip = 0;
+            self.pitched_boost = false;
         }
         self.update_gate();
     }
@@ -1434,6 +1616,18 @@ impl Core {
 
     pub fn render(&mut self, out: &mut [f32]) {
         if self.mode == Mode::Flatus {
+            // a pitched re-articulation dip: when it ends, the gate reopens and the pocket
+            // refills at the new (bigger) size the keys asked for
+            if self.pitched_dip > 0 {
+                self.pitched_dip = self.pitched_dip.saturating_sub(out.len());
+                if self.pitched_dip == 0 && !self.flatus_keys.is_empty() {
+                    // the deep breath is over: the gas target returns to the player's
+                    // (the pocket is already filled; the value only feeds the next fill)
+                    self.pitched_boost = false;
+                    self.apply_flatus_pitched();
+                    self.flatus.set_gate(self.pitched_gate);
+                }
+            }
             self.flatus.render(out);
             if self.params.studio_mic {
                 self.close_mic.process(out);

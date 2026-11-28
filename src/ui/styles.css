@@ -2542,6 +2542,15 @@ input[type="range"]::-moz-range-thumb {
   padding: 4px 14px 8px;
 }
 
+/* the flatus keys screen stacks the pitched mode's note above the keyboard */
+.right-flatus .s-keys-compact .screen-body {
+  flex-direction: column;
+}
+
+.right-flatus .s-keys-compact .pitched-note {
+  margin: 2px 0 6px;
+}
+
 @media (max-width: 1100px) {
   .right-beatbox {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

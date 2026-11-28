@@ -11,7 +11,10 @@ type P = [number, number];
 
 /**
  * ButtChimera's stage: a wireframe butt in the app's vector-display language — two cheek
- * outlines, the cleft, and the hole — deformed by the flatulence engine's live telemetry.
+ * outlines with a polar mesh inside each (contour rings, spokes, a mound, highlight arcs,
+ * under-cheek folds), a sacral arc, an articulated cleft with a centre seam, and the hole
+ * with its tone rings, sphincter fold spokes and pucker ticks — all deformed by the
+ * flatulence engine's live telemetry.
  *
  * Telemetry → geometry:
  *  - cheek spread param (or the call's automation of it) sets how far the cheeks part;
@@ -74,26 +77,84 @@ export function ButtView() {
     const tension = Math.max(0, Math.min(1, pressure / 60));
     beamPts(ctx, cheek(-1), V.blue, 1.7, { hot: true, close: true });
     beamPts(ctx, cheek(1), V.blue, 1.7, { hot: true, close: true });
-    // inner cheek shading arcs
+    // the wireframe mesh inside each cheek: concentric contour rings drifting outward and
+    // down as they shrink (the cheek's mass), radial spokes across the outer band, a
+    // highlight arc over the top, and the under-cheek fold lines beneath
+    const cheekCy = -0.3;
     for (const side of [-1, 1] as const) {
+      const cx = side * cheekCx;
+      for (const k of [0.72, 0.45]) {
+        const pts: Pt[] = [];
+        const mx = cx + side * 0.3 * (1 - k), my = cheekCy - 0.25 * (1 - k);
+        for (let i = 0; i <= 32; i++) {
+          const a = (i / 32) * Math.PI * 2;
+          pts.push(S([mx + Math.cos(a) * cheekRx * k, my + Math.sin(a) * cheekRy * k]));
+        }
+        beamPts(ctx, pts, k === 0.72 && tension > 0.4 ? V.amber : V.blueDim, 1, { close: true, alpha: k === 0.72 ? 0.4 + 0.4 * tension : 0.35 });
+      }
+      // the mound at the cheek's heart
+      const mound: Pt[] = [];
+      for (let i = 0; i <= 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        mound.push(S([cx + side * 0.24 + Math.cos(a) * cheekRx * 0.18, cheekCy - 0.2 + Math.sin(a) * cheekRy * 0.18]));
+      }
+      beamPts(ctx, mound, V.blueDim, 1, { close: true, alpha: 0.5 });
+      // spokes across the outer band, from the 0.45 ring to the outline
+      for (let j = 0; j < 8; j++) {
+        const a = (j / 8) * Math.PI * 2 + Math.PI / 8;
+        const [x0, y0] = S([cx + Math.cos(a) * cheekRx * 0.45, cheekCy + Math.sin(a) * cheekRy * 0.45]);
+        const [x1, y1] = S([cx + Math.cos(a) * cheekRx * 0.98, cheekCy + Math.sin(a) * cheekRy * 0.98]);
+        seg(ctx, x0, y0, x1, y1, V.blueDim, 1, { alpha: 0.38 });
+      }
+      // highlight arc over the top of the cheek, shifted a little outward
+      const hl: Pt[] = [];
+      const mid = Math.PI / 2 - side * Math.PI * 0.08;
+      for (let i = 0; i <= 16; i++) {
+        const a = mid - Math.PI * 0.24 + (i / 16) * Math.PI * 0.48;
+        hl.push(S([cx + Math.cos(a) * cheekRx * 1.01, cheekCy + Math.sin(a) * cheekRy * 1.01]));
+      }
+      beamPts(ctx, hl, V.blue, 1.6, { hot: true, alpha: 0.9 });
+      // under-cheek folds: two arcs hugging the bottom contour
+      for (const [fr, fy, al] of [[1.04, 1.07, 0.55], [1.09, 1.15, 0.32]] as const) {
+        const pts: Pt[] = [];
+        for (let i = 0; i <= 20; i++) {
+          const a = Math.PI * 1.18 + (i / 20) * Math.PI * 0.64;
+          pts.push(S([cx + Math.cos(a) * cheekRx * fr, cheekCy + Math.sin(a) * cheekRy * fy]));
+        }
+        beamPts(ctx, pts, V.blueMid, 1, { alpha: al });
+      }
+    }
+    // the sacral arc: a shallow curve over the top, joining the cheeks like a lower back
+    {
       const pts: Pt[] = [];
       for (let i = 0; i <= 24; i++) {
-        const a = -Math.PI / 2 + (i / 24) * Math.PI;
-        pts.push(S([side * cheekCx - side * Math.sin(a) * cheekRx * 0.72, Math.cos(a) * cheekRy * 0.78 - 0.3]));
+        const a = Math.PI * 0.15 + (i / 24) * Math.PI * 0.7;
+        pts.push(S([Math.cos(a) * cheekCx * 0.92, 2.6 + Math.sin(a) * 1.5]));
       }
-      beamPts(ctx, pts, tension > 0.4 ? V.amber : V.blueDim, 1, { alpha: 0.55 + 0.45 * tension });
+      beamPts(ctx, pts, V.blueDim, 1, { alpha: 0.5 });
     }
 
-    // the cleft: two lines from the top of the crack down to the hole, parting with the cheeks
+    // the cleft: two curved walls parting with the cheeks, a fainter inner pair for depth,
+    // and the centre seam running down to the hole
     const cleftTop = 3.6, holeY = -1.1;
     for (const side of [-1, 1] as const) {
-      const pts: Pt[] = [];
-      for (let i = 0; i <= 16; i++) {
-        const u = i / 16;
-        const x = side * (halfGap * (1 - u * 0.55) + cheekOpen * 0.3 * Math.sin(u * Math.PI));
-        pts.push(S([x, cleftTop + (holeY - cleftTop) * u]));
+      for (const [f, al] of [[1, 1], [0.55, 0.45]] as const) {
+        const pts: Pt[] = [];
+        for (let i = 0; i <= 16; i++) {
+          const u = i / 16;
+          const x = side * f * (halfGap * (1 - u * 0.55) + Math.sin(u * Math.PI) * (0.22 + cheekOpen * 0.3));
+          pts.push(S([x, cleftTop + (holeY - cleftTop) * u]));
+        }
+        beamPts(ctx, pts, V.blueMid, 1.2, { alpha: al });
       }
-      beamPts(ctx, pts, V.blueMid, 1.2, {});
+    }
+    {
+      const pts: Pt[] = [];
+      for (let i = 0; i <= 12; i++) {
+        const u = i / 12;
+        pts.push(S([0.12 * Math.sin(u * Math.PI * 0.9), cleftTop + 0.7 + (holeY + 0.45 - cleftTop - 0.7) * u]));
+      }
+      beamPts(ctx, pts, V.blueDim, 1, { alpha: 0.5 });
     }
 
     // the hole: an ellipse morphing slit ↔ puckered ring, opened by the live sphincter gap (×12)
@@ -106,22 +167,43 @@ export function ButtView() {
       hole.push(S([Math.cos(a) * rx, holeY + Math.sin(a) * ry]));
     }
     beamPts(ctx, hole, SLOTS[1], 1.8, { hot: true, close: true });
-    // tone ring: the sphincter's preload drawn as a tighter inner ellipse
-    const tight = 1 - Math.min(0.45, eas / 250);
-    const inner: Pt[] = [];
-    for (let i = 0; i <= 32; i++) {
-      const a = (i / 32) * Math.PI * 2;
-      inner.push(S([Math.cos(a) * rx * 0.62 * tight, holeY + Math.sin(a) * ry * 0.62 * tight]));
+    // highlight arc on the hole's upper lip
+    {
+      const pts: Pt[] = [];
+      for (let i = 0; i <= 12; i++) {
+        const a = Math.PI * 0.6 + (i / 12) * Math.PI * 0.55;
+        pts.push(S([Math.cos(a) * rx * 1.14, holeY + Math.sin(a) * ry * 1.14]));
+      }
+      beamPts(ctx, pts, SLOTS[1], 1.3, { hot: true, alpha: 0.85 });
     }
-    beamPts(ctx, inner, V.blueDim, 1, { close: true, alpha: 0.8 });
-    // pucker ticks as the hole rounds
-    if (shape > 0.15) {
-      const n = 9;
+    // tone rings: the sphincter's preload drawn as two tighter inner ellipses, with the
+    // sphincter's fold spokes between them while the hole has room to show them
+    const tight = 1 - Math.min(0.45, eas / 250);
+    for (const k of [0.62, 0.34]) {
+      const inner: Pt[] = [];
+      for (let i = 0; i <= 32; i++) {
+        const a = (i / 32) * Math.PI * 2;
+        inner.push(S([Math.cos(a) * rx * k * tight, holeY + Math.sin(a) * ry * k * tight]));
+      }
+      beamPts(ctx, inner, V.blueDim, 1, { close: true, alpha: k === 0.62 ? 0.8 : 0.55 });
+    }
+    if (shape > -0.5) {
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + 0.2;
+        const [x0, y0] = S([Math.cos(a) * rx * 0.36 * tight, holeY + Math.sin(a) * ry * 0.36 * tight]);
+        const [x1, y1] = S([Math.cos(a) * rx * 0.58 * tight, holeY + Math.sin(a) * ry * 0.58 * tight]);
+        seg(ctx, x0, y0, x1, y1, V.blueDim, 1, { alpha: 0.55 });
+      }
+    }
+    // pucker ticks: always drawn, growing and brightening as the hole rounds into a pucker
+    {
+      const n = 12;
+      const ext = 0.1 + 0.28 * Math.max(0, shape);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + 0.3;
-        const [x0, y0] = S([Math.cos(a) * rx * 1.05, holeY + Math.sin(a) * ry * 1.05]);
-        const [x1, y1] = S([Math.cos(a) * rx * (1.05 + 0.3 * shape), holeY + Math.sin(a) * ry * (1.05 + 0.3 * shape)]);
-        seg(ctx, x0, y0, x1, y1, SLOTS[1], 1, { alpha: 0.75 });
+        const [x0, y0] = S([Math.cos(a) * rx * 1.06, holeY + Math.sin(a) * ry * 1.06]);
+        const [x1, y1] = S([Math.cos(a) * rx * (1.06 + ext), holeY + Math.sin(a) * ry * (1.06 + ext)]);
+        seg(ctx, x0, y0, x1, y1, SLOTS[1], 1, { alpha: 0.35 + 0.5 * Math.max(0, shape) });
       }
     }
     const [hx, hy] = S([0, holeY]);

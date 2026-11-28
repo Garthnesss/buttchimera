@@ -38,17 +38,37 @@ function CallActions({ def }: { def: CreatureDef }) {
   );
 }
 
-/** What the keys play: one of the calls, or the held voice shaped by the controls. */
+/** What the keys play: one of the calls, the held voice shaped by the controls, or pitched
+ * notes (the key tunes the body size; the pitch is the airway's own resonance). */
 function KeysMode({ def }: { def: CreatureDef }) {
   const flatusCall = useStore((s) => s.flatusCall);
   const setFlatusCall = useStore((s) => s.setFlatusCall);
+  const held = def.calls.length;
   return (
     <Menu
       label="What the keys play"
       value={String(flatusCall)}
-      options={[...def.calls.map((c, i) => ({ value: String(i), label: c.name })), { value: String(def.calls.length), label: "Held voice" }]}
+      options={[
+        ...def.calls.map((c, i) => ({ value: String(i), label: c.name })),
+        { value: String(held), label: "Held voice" },
+        { value: String(held + 1), label: "Pitched" },
+      ]}
       onChange={(v) => setFlatusCall(Number(v))}
     />
+  );
+}
+
+/** The pitched mode's honest label, shown above the keys while it is selected. */
+function PitchedNote({ def }: { def: CreatureDef }) {
+  const flatusCall = useStore((s) => s.flatusCall);
+  if (flatusCall !== def.calls.length + 1) return null;
+  return (
+    <p className="cparams-role pitched-note">
+      Pitched range: A2–G♯3 (MIDI 45–56). Each key resizes the body so the valve sounds that
+      note — notes scoop up into pitch, and a step down to a bigger body re-fills the pocket
+      first. Keys outside the range sound its nearest end. Gas is yours (80–300 mL speaks
+      best); size, push and sphincter tone are played by the keys.
+    </p>
   );
 }
 
@@ -95,6 +115,7 @@ export function FlatusRight() {
         <Params def={def} />
       </Screen>
       <Screen className="s-keys s-keys-compact" title="Keys" tools={<><KeysMode def={def} /><MidiButton /></>}>
+        <PitchedNote def={def} />
         <Keys />
       </Screen>
     </div>

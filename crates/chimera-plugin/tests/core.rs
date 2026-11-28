@@ -1550,3 +1550,100 @@ fn clipboard_shortcuts_reach_the_editor() {
     }
     assert_eq!(*seen.lock().unwrap(), [EditAction::Cut, EditAction::Copy, EditAction::Paste, EditAction::SelectAll]);
 }
+
+/// YIN f0 over a span: the median of clean (aperiodicity < 0.15) 100 ms windows, and how
+/// many windows were clean. The same estimator and span discipline as the calibration
+/// measurements (post-attack windows; the attack burst is aperiodic by nature).
+fn measured_f0(out: &[f32], start: usize, end: usize) -> (f64, usize) {
+    use chimera::analysis::pitch::{YinOpts, yin_pitch};
+    let win = FS as usize / 10;
+    let hop = FS as usize / 20;
+    let mut f0s = Vec::new();
+    let mut s = start;
+    while s + win <= end.min(out.len()) {
+        let frame: Vec<f64> = out[s..s + win].iter().map(|x| *x as f64).collect();
+        let rms = (frame.iter().map(|x| x * x).sum::<f64>() / frame.len() as f64).sqrt();
+        let p = yin_pitch(&frame, FS, YinOpts { min_f0: Some(35.0), max_f0: Some(700.0), threshold: Some(0.25) });
+        if p.f0 > 0.0 && p.aperiodicity < 0.15 && rms > 0.0008 {
+            f0s.push(p.f0);
+        }
+        s += hop;
+    }
+    f0s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let n = f0s.len();
+    (if n == 0 { 0.0 } else { f0s[n / 2] }, n)
+}
+
+/// The pitched keys (flatus_call = FLATUS_PITCHED) play the claimed range in tune: every
+/// semitone of MIDI 45–56 rendered through the real Core, each note's measured f0 within
+/// ±100 cents of its target. The threshold and range were set from the CreatureVoice
+/// calibration measurements before this test was written (see PITCHED_TABLE in core.rs).
+#[test]
+fn flatus_pitched_keys_play_a_scale_in_tune() {
+    use chimera_plugin::core::{FLATUS_PITCHED, flatus_pitched_range};
+    let shared = Shared::default();
+    let (mut c, p) = flatus_core(&shared, |p| p.flatus_call = FLATUS_PITCHED);
+    let (lo, hi) = flatus_pitched_range();
+    assert!(lo > 100.0 && hi > 200.0 && hi < 240.0, "claimed range drifted: {lo}..{hi}");
+    // each note: 1.5 s down, 0.5 s rest, starting at 1 s (the pitched regime's smoothed
+    // parameters need a moment to settle after the mode is selected, as in real use)
+    let notes: Vec<u8> = (45..=56).collect();
+    let mut events: Vec<(usize, Event)> = Vec::new();
+    for (i, &m) in notes.iter().enumerate() {
+        let t0 = ((1.0 + i as f64 * 2.0) * FS) as usize;
+        events.push((t0, on(m)));
+        events.push((t0 + (1.5 * FS) as usize, off(m)));
+    }
+    let total = ((1.0 + notes.len() as f64 * 2.0) * FS) as usize;
+    let out = run_with(&mut c, &shared, &p, &events, total, |_| 256);
+    let mut worst = 0.0f64;
+    for (i, &m) in notes.iter().enumerate() {
+        let t0 = ((1.0 + i as f64 * 2.0) * FS) as usize;
+        // measure 0.6–1.2 s after the onset: the size glide (0.3 s smoothing) has settled —
+        // every note scoops up into its pitch from the resting size first, which is the
+        // instrument's physical portamento — and the notes are still speaking
+        let (f0, nwin) = measured_f0(&out, t0 + (0.6 * FS) as usize, t0 + (1.2 * FS) as usize);
+        let target = 440.0 * 2f64.powf((m as f64 - 69.0) / 12.0);
+        let cents = if f0 > 0.0 { 1200.0 * (f0 / target).log2() } else { f64::INFINITY };
+        eprintln!("pitched note {m}: target {target:6.1} Hz, measured {f0:6.1} Hz, {cents:+6.0} cents, {nwin} clean windows");
+        assert!(nwin >= 3, "note {m} has no clean tone ({nwin} windows)");
+        assert!(cents.abs() <= 100.0, "note {m} out of tune: {cents:+.0} cents (measured {f0:.1}, target {target:.1})");
+        worst = worst.max(cents.abs());
+    }
+    eprintln!("pitched scale: worst |cents| = {worst:.0}");
+}
+
+/// A pitched key added over a held one retunes without re-gating (legato), and lifting it
+/// falls back to the key still held.
+#[test]
+fn flatus_pitched_legato_retunes_and_falls_back() {
+    use chimera_plugin::core::FLATUS_PITCHED;
+    let shared = Shared::default();
+    let (mut c, p) = flatus_core(&shared, |p| {
+        p.flatus_call = FLATUS_PITCHED;
+        p.flatus_gas = 150.0;
+    });
+    // 45 down at 1 s, 52 down (45 still held) at 2.3 s, 52 up at 3.6 s (the fallback to 45
+    // is a bigger body, so it re-articulates: a gate dip while the body settles, then a refill), 45 up at 6.6 s.
+    // The whole sequence fits inside one pocket's life plus one refill — a held event at
+    // these pressures sounds for ~2 s, which is the instrument's physical sustain.
+    let events = [
+        ((1.0 * FS) as usize, on(45)),
+        ((2.3 * FS) as usize, on(52)),
+        ((3.6 * FS) as usize, off(52)),
+        ((6.6 * FS) as usize, off(45)),
+    ];
+    let out = run_with(&mut c, &shared, &p, &events, (7.2 * FS) as usize, |_| 256);
+    let f = |a: f64, b: f64| measured_f0(&out, (a * FS) as usize, (b * FS) as usize).0;
+    let (n45, n52) = (110.0, 164.81);
+    let c45 = 1200.0 * (f(1.5, 2.2) / n45).log2();
+    let c52 = 1200.0 * (f(2.8, 3.5) / n52).log2();
+    let cback = 1200.0 * (f(5.4, 6.1) / n45).log2();
+    eprintln!("legato: 45 at {c45:+.0}c, retuned 52 at {c52:+.0}c, back to 45 at {cback:+.0}c");
+    assert!(c45.abs() <= 100.0, "first note out of tune: {c45:+.0}c");
+    assert!(c52.abs() <= 100.0, "legato retune out of tune: {c52:+.0}c");
+    assert!(cback.abs() <= 100.0, "legato fallback out of tune: {cback:+.0}c");
+    // after the last key lifts, the tail dies away
+    let tail = &out[(6.9 * FS) as usize..];
+    assert!(rms(tail) < 0.3 * rms(&out[(5.4 * FS) as usize..(6.1 * FS) as usize]), "pitched voice does not stop");
+}
