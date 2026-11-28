@@ -66,6 +66,15 @@ fn voice_params(v: &HashMap<String, f32>) -> VoiceParams {
         studio_mic: g("studio_mic") > 0.5,
         restart: g("restart") > 0.5,
         mpe: g("mpe") > 0.5,
+        flatus_push: v.get("flatus_push").copied().unwrap_or(30.0),
+        flatus_eas: v.get("flatus_eas").copied().unwrap_or(20.0),
+        flatus_ias: v.get("flatus_ias").copied().unwrap_or(37.0),
+        flatus_gas: v.get("flatus_gas").copied().unwrap_or(100.0),
+        flatus_spread: v.get("flatus_spread").copied().unwrap_or(0.2),
+        flatus_size: v.get("flatus_size").copied().unwrap_or(1.0),
+        flatus_mucus: g("flatus_mucus"),
+        flatus_shape: g("flatus_shape"),
+        flatus_call: g("flatus_call").round().clamp(0.0, 6.0) as u8,
     }
 }
 

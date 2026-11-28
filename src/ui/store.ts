@@ -11,7 +11,7 @@ import { singNoteOn, singNoteOff, stopSinging } from "./singing.ts";
 import { stopSpeaking } from "./speech.ts";
 import { connectMidi, disconnectMidi, type MidiStatus } from "./midi.ts";
 
-export type Mode = "play" | "speak" | "sing" | "bestiary" | "beatbox";
+export type Mode = "play" | "speak" | "sing" | "bestiary" | "beatbox" | "flatus";
 
 export interface BeatState {
   steps: (BeatStep | null)[];
@@ -72,6 +72,9 @@ interface State {
   studioMic: boolean;
   stereoWidth: number;
   setStudio: (v: { singPdc?: boolean; studioMic?: boolean; stereoWidth?: number }) => void;
+  /** plugin-only: what Flatus mode's keys play (a call's index, or the creature's call count for the held voice) */
+  flatusCall: number;
+  setFlatusCall: (i: number) => void;
   /** hum note for new hum steps: follows the last key played */
   bassNote: number;
   setBeatSteps: (steps: (BeatStep | null)[], preset?: string | null) => void;
@@ -239,6 +242,11 @@ export const useStore = create<State>((set, get) => ({
   singPdc: false,
   studioMic: false,
   stereoWidth: 0,
+  flatusCall: 1,
+  setFlatusCall: (i) => {
+    set({ flatusCall: i });
+    if (inPlugin) setParam("flatus_call", i);
+  },
   setStudio: (v) => {
     set((s) => ({
       singPdc: v.singPdc ?? s.singPdc,

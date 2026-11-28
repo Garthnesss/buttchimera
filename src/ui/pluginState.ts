@@ -3,8 +3,8 @@
  * polling (docs/plugin.md, "One owner for each value"). Only the plugin's editor imports this.
  */
 import { engine } from "../audio/AudioEngine.ts";
-import { ARTIC_PARAMS, SOURCE_PARAMS, clipboardShortcuts, dbToVolume, gestureOpen, setRevision } from "../audio/pluginBridge.ts";
-import type { BeatStep, BodyMix, HumanArtic, Syllable, VoiceSource } from "../wasm/engine.ts";
+import { ARTIC_PARAMS, FLATUS_PARAMS, SOURCE_PARAMS, clipboardShortcuts, dbToVolume, gestureOpen, setRevision } from "../audio/pluginBridge.ts";
+import { creatureById, type BeatStep, type BodyMix, type CreatureTelemetry, type HumanArtic, type Syllable, type VoiceSource } from "../wasm/engine.ts";
 import { TELE_LABELS, decodeTelemetry } from "../worklet/telemetry.ts";
 import { clearPluginNotes, followPluginNote, roll, useSing } from "./singing.ts";
 import { followSpoken, useSpeech } from "./speech.ts";
@@ -29,7 +29,7 @@ type Params = Record<string, number>;
 interface Snapshot {
   revision: number;
   syllablesVersion: number;
-  settings: { lyrics: string; body: BodyMix; mode: "sing" | "play" | "speak" | "beatbox"; artic: Partial<HumanArtic>; tipFree: boolean; voiced: boolean; f0: number; speech: { text: string; ipa: boolean; rate: number }; beat: { steps: (BeatStep | null)[]; bpm: number; swing: number; preset: string | null; mic: boolean; follow: boolean } };
+  settings: { lyrics: string; body: BodyMix; mode: "sing" | "play" | "speak" | "beatbox" | "flatus"; artic: Partial<HumanArtic>; tipFree: boolean; voiced: boolean; f0: number; speech: { text: string; ipa: boolean; rate: number }; beat: { steps: (BeatStep | null)[]; bpm: number; swing: number; preset: string | null; mic: boolean; follow: boolean } };
   params: Params;
   syllables: Syllable[];
   cursor: number;
@@ -80,6 +80,10 @@ function adopt(s: Snapshot): void {
   const artic = { ...initial.artic, ...s.settings.artic } as HumanArtic;
   for (const [key, id] of Object.entries(ARTIC_PARAMS)) (artic as unknown as Params)[key] = s.params[id];
   const { mic, ...beat } = s.settings.beat;
+  // Flatus mode's controls live in the creature's parameter mirror, as on the website
+  const fdef = creatureById("flatulence");
+  const flatus: Record<string, number> = {};
+  for (const [key, id] of Object.entries(FLATUS_PARAMS)) flatus[key] = s.params[id] ?? fdef?.params.find((p) => p.key === key)?.default ?? 0;
   useStore.setState({
     started: true,
     mode: s.settings.mode,
@@ -91,6 +95,8 @@ function adopt(s: Snapshot): void {
     singPdc: (s.params.sing_pdc ?? 0) > 0.5,
     studioMic: (s.params.studio_mic ?? 0) > 0.5,
     stereoWidth: s.params.stereo_width ?? 0,
+    flatusCall: Math.round(s.params.flatus_call ?? 1),
+    cparams: { flatulence: flatus },
     hold: false,
     heldNotes: [],
     mic,
@@ -124,6 +130,14 @@ function followParams(p: Params): void {
   if (!gestureOpen("sing_pdc") && singPdc !== st.singPdc) patch.singPdc = singPdc;
   if (!gestureOpen("studio_mic") && studioMic !== st.studioMic) patch.studioMic = studioMic;
   if (!gestureOpen("stereo_width") && stereoWidth !== st.stereoWidth) patch.stereoWidth = stereoWidth;
+  // Flatus mode's controls follow their host parameters into the creature's mirror
+  let flatus: Record<string, number> | null = null;
+  for (const [key, id] of Object.entries(FLATUS_PARAMS)) {
+    if (!gestureOpen(id) && p[id] !== undefined && p[id] !== st.cparams.flatulence?.[key]) (flatus ??= { ...st.cparams.flatulence })[key] = p[id];
+  }
+  if (flatus) patch.cparams = { ...st.cparams, flatulence: flatus };
+  const flatusCall = Math.round(p.flatus_call ?? st.flatusCall);
+  if (!gestureOpen("flatus_call") && flatusCall !== st.flatusCall) patch.flatusCall = flatusCall;
   if (Object.keys(patch).length) useStore.setState(patch);
   if (!gestureOpen("vibrato") && p.vibrato !== useSing.getState().vibrato) useSing.setState({ vibrato: p.vibrato });
 }
@@ -161,6 +175,13 @@ async function poll(): Promise<void> {
     loadAt = now;
   }
   engine.error = faulted ? "The voice engine stopped. Reload the plugin to start it again." : null;
+
+  // Flatus mode's creature telemetry, fed where the worklet's would go: the wireframe butt
+  // and the call pads read it from there
+  if (useStore.getState().mode === "flatus") {
+    const t = await getJson<CreatureTelemetry>("/flatus").catch(() => null);
+    if (t && t.id === "flatulence") engine.receive({ type: "ctelemetry", t, load: engine.load });
+  }
 
   // a restore replaced everything
   if (rev !== revision) {

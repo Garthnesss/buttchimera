@@ -37,6 +37,15 @@ fn params() -> VoiceParams {
         studio_mic: false,
         restart: true,
         mpe: true,
+        flatus_push: 30.0,
+        flatus_eas: 20.0,
+        flatus_ias: 37.0,
+        flatus_gas: 100.0,
+        flatus_spread: 0.2,
+        flatus_size: 1.0,
+        flatus_mucus: 0.0,
+        flatus_shape: 0.0,
+        flatus_call: 1,
     }
 }
 
@@ -465,6 +474,80 @@ fn play_mode_breathes_the_posture_at_the_keys_pitch() {
     run(&mut c, &shared, &[], FS as usize, |_| 256);
     let after = run(&mut c, &shared, &[], 4096, |_| 256);
     assert!(peak(&after) < 1e-3, "still breathing after leaving Play: {}", peak(&after));
+}
+
+/// A Flatus-mode core whose host parameters `tune` has adjusted.
+fn flatus_core(shared: &Shared, tune: impl Fn(&mut VoiceParams)) -> (Core, VoiceParams) {
+    let settings = Settings { mode: Mode::Flatus, ..Default::default() };
+    let prepared = Prepared::of(&settings, shared);
+    shared.restart(FS);
+    let mut p = params();
+    tune(&mut p);
+    let c = Core::new(FS, &settings, &prepared, p, shared);
+    shared.adopt(prepared);
+    (c, p)
+}
+
+fn rms(x: &[f32]) -> f32 {
+    (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
+}
+
+#[test]
+fn flatus_mode_a_note_plays_its_call_and_it_sounds() {
+    let shared = Shared::default();
+    // the keys play Rumble (call 1), as `params` sets them
+    let (mut c, p) = flatus_core(&shared, |_| {});
+    let quiet = run_with(&mut c, &shared, &p, &[], 4096, |_| 256);
+    assert!(peak(&quiet) < 1e-3, "the creature sounds with no key down");
+    // three seconds: the call fills its pocket, then pushes for most of it
+    let out = run_with(&mut c, &shared, &p, &[(1000, on(60)), (2000, off(60))], 3 * FS as usize, |_| 256);
+    assert!(peak(&out) > 0.01, "a note in Flatus mode is silent: peak {}", peak(&out));
+    assert!(rms(&out[FS as usize / 2..]) > 0.001, "the call does not sustain");
+    // its telemetry reaches the editor's frame, with the call named
+    shared.watch();
+    run_with(&mut c, &shared, &p, &[], 8192, |_| 256);
+    let frame = shared.flatus.lock().unwrap();
+    assert_eq!(frame.tele.id, "flatulence");
+    assert!(frame.tele.params.iter().any(|(k, _)| *k == "hole_shape"), "no flatus parameters in the telemetry");
+}
+
+#[test]
+fn flatus_held_voice_follows_the_key_and_its_parameters_change_the_sound() {
+    // the keys hold the voice (call selector at FLATUS_HELD); a relaxed sphincter, a firm push
+    let held = |shared: &Shared, shape: f32| {
+        let (mut c, p) = flatus_core(shared, |p| {
+            p.flatus_call = 6;
+            p.flatus_eas = 5.0;
+            p.flatus_push = 40.0;
+            p.flatus_shape = shape;
+        });
+        run_with(&mut c, shared, &p, &[(1000, on(60))], FS as usize, |_| 256)
+    };
+    let shared = Shared::default();
+    let slit = held(&shared, -1.0);
+    let shared = Shared::default();
+    let puckered = held(&shared, 1.0);
+    assert!(peak(&slit) > 0.01, "the held voice is silent (slit): {}", peak(&slit));
+    assert!(peak(&puckered) > 0.01, "the held voice is silent (puckered): {}", peak(&puckered));
+    let diff: Vec<f32> = slit.iter().zip(&puckered).map(|(a, b)| a - b).collect();
+    assert!(rms(&diff) > 0.1 * rms(&slit), "hole shape changes nothing: diff {} vs {}", rms(&diff), rms(&slit));
+    // and letting the key go closes the gate: the tail dies away
+    let shared = Shared::default();
+    let (mut c, p) = flatus_core(&shared, |p| {
+        p.flatus_call = 6;
+        p.flatus_eas = 5.0;
+        p.flatus_push = 40.0;
+    });
+    run_with(&mut c, &shared, &p, &[(1000, on(60))], FS as usize / 2, |_| 256);
+    let tail = run_with(&mut c, &shared, &p, &[(0, off(60))], FS as usize, |_| 256);
+    assert!(rms(&tail[FS as usize / 2..]) < 0.3 * rms(&tail[..FS as usize / 2]).max(1e-6), "the held voice does not stop when the key lifts");
+}
+
+#[test]
+fn flatus_mode_persists_in_a_saved_project() {
+    let settings = Settings { mode: Mode::Flatus, ..Default::default() };
+    let back: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+    assert_eq!(back.mode, Mode::Flatus);
 }
 
 #[test]

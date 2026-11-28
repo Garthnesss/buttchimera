@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, 
 
 use chimera::anatomy::human::{ArticKey, ArticPatch, BodyMix};
 use chimera::control::score::{Gesture, Label};
+use chimera::creatures::creature_by_id;
+use chimera::creatures::voice::{CreatureTelemetry, CreatureVoice};
 use chimera::control::singer::{Singer, syllables_from};
 use chimera::engine::{Engine, SUB_BLOCK};
 use chimera::math::{exp, midi_to_hz, pow};
@@ -93,7 +95,15 @@ pub enum Mode {
     Speak,
     /// the sequencer follows the host, and notes are pads or a hum
     Beatbox,
+    /// notes trigger the flatulence creature's calls, or hold its voice (the `flatus_call` parameter)
+    Flatus,
 }
+
+/// The flatulence creature's parameter keys, in the order [`VoiceParams`]' `flatus_*` fields
+/// follow them.
+pub const FLATUS_KEYS: [&str; 8] = ["push", "eas", "ias", "gas", "spread", "size", "mucus", "hole_shape"];
+/// The `flatus_call` value that means the keys hold the creature's voice instead of firing a call.
+pub const FLATUS_HELD: u8 = 6;
 
 /// The sound a host note plays in Beatbox: General MIDI's drum kit on the ten mouth sounds.
 pub fn drum_pad(midi: u8) -> Option<&'static str> {
@@ -203,6 +213,24 @@ pub struct VoiceParams {
     pub restart: bool,
     /// MIDI channels 1–15 are MPE note channels, each with its own bend and slide
     pub mpe: bool,
+    /// Flatus mode's physical controls, in [`FLATUS_KEYS`] order, and what its keys play
+    /// (a call index, or [`FLATUS_HELD`])
+    pub flatus_push: f32,
+    pub flatus_eas: f32,
+    pub flatus_ias: f32,
+    pub flatus_gas: f32,
+    pub flatus_spread: f32,
+    pub flatus_size: f32,
+    pub flatus_mucus: f32,
+    pub flatus_shape: f32,
+    pub flatus_call: u8,
+}
+
+impl VoiceParams {
+    /// Flatus mode's controls as creature parameter values, in [`FLATUS_KEYS`] order.
+    pub fn flatus_values(&self) -> [f64; 8] {
+        [self.flatus_push as f64, self.flatus_eas as f64, self.flatus_ias as f64, self.flatus_gas as f64, self.flatus_spread as f64, self.flatus_size as f64, self.flatus_mucus as f64, self.flatus_shape as f64]
+    }
 }
 
 /// What the host says about the transport this block.
@@ -258,6 +286,10 @@ pub struct Pending {
     /// say the next line (the Speak button)
     pub speak_next: bool,
     pub stop_speech: bool,
+    /// play this flatulence call (an index into the creature's calls; the page's call pads)
+    pub flatus_call: Option<usize>,
+    /// stop the flatulence call sounding (the page's call pads)
+    pub flatus_stop: bool,
     pub beat_bpm: Option<f64>,
     pub beat_swing: Option<f64>,
     pub beat_playing: Option<bool>,
@@ -348,11 +380,22 @@ impl Default for TelemetryFrame {
     }
 }
 
+/// The flatulence creature's latest telemetry, for the editor (swapped with the audio thread's
+/// spare, as the voice's frame is).
+#[derive(Default)]
+pub struct FlatusFrame {
+    pub tele: CreatureTelemetry,
+    /// not read yet
+    pub fresh: bool,
+}
+
 /// What the editor and the audio thread share.
 #[derive(Default)]
 pub struct Shared {
     pending: Mutex<Pending>,
     dirty: AtomicBool,
+    /// Flatus mode's telemetry, for the page's wireframe butt
+    pub flatus: Mutex<FlatusFrame>,
     /// held while the project's settings and `pending` change together, so an edit from the page
     /// and a restore can't interleave. Never touched on the audio thread.
     transaction: Mutex<()>,
@@ -653,6 +696,15 @@ pub struct Core {
     close_mic: CloseMic,
     /// keys humming in Beatbox, oldest first
     hums: Vec<Hum>,
+    /// Flatus mode's instrument: the flatulence creature, driven beside the (idle) human engine
+    flatus: CreatureVoice,
+    /// the creature's parameter indices, in [`FLATUS_KEYS`] order
+    flatus_idx: [usize; 8],
+    /// keys holding the creature's voice (the `flatus_call` parameter at [`FLATUS_HELD`])
+    flatus_keys: Vec<u8>,
+    /// the creature's telemetry, and the spare swapped with the editor's frame
+    flatus_tele: CreatureTelemetry,
+    flatus_spare: CreatureTelemetry,
     /// samples until the next telemetry snapshot
     tele_due: i64,
     tele_every: i64,
@@ -678,6 +730,13 @@ impl Core {
         singer.body = settings.body;
         let _ = singer.set_syllables(syllables_from(&prepared.syllables));
         singer.set_cursor(settings.start_syllable);
+        // Flatus mode's creature, from the host parameters' current values
+        let fdef = creature_by_id("flatulence").expect("the flatulence creature is registered");
+        let flatus_idx: [usize; 8] = FLATUS_KEYS.map(|k| fdef.param_index(k).expect("a flatulence parameter"));
+        let initial: Vec<(usize, f64)> = flatus_idx.iter().copied().zip(params.flatus_values()).collect();
+        let flatus = CreatureVoice::new(fdef, sample_rate, &initial);
+        let flatus_tele = flatus.new_telemetry();
+        let flatus_spare = flatus.new_telemetry();
         let mut core = Core {
             engine,
             singer,
@@ -726,6 +785,11 @@ impl Core {
             mic_on: settings.beat.mic,
             close_mic: CloseMic::new(sample_rate),
             hums: Vec::with_capacity(2 * 128),
+            flatus,
+            flatus_idx,
+            flatus_keys: Vec::with_capacity(128),
+            flatus_tele,
+            flatus_spare,
             tele_due: 0,
             tele_every: (sample_rate / TELEMETRY_RATE) as i64,
         };
@@ -737,6 +801,8 @@ impl Core {
         core.settle_expression();
         // a voice's first control step sizes some of its buffers: not on the audio thread
         core.engine.render(&mut [0.0; SUB_BLOCK]);
+        // the creature's too (its first render runs its first control steps)
+        core.flatus.render(&mut [0.0; SUB_BLOCK]);
         core
     }
 
@@ -791,6 +857,14 @@ impl Core {
         self.glide_expression();
         // the MPE switch changes which channels bend what
         self.update_bend();
+        // Flatus mode's controls follow their host parameters (a call sounding keeps the ones
+        // it automates until it ends: `CreatureVoice::set_params` sees to that)
+        let values = p.flatus_values();
+        let mut pairs = [(0usize, 0.0f64); FLATUS_KEYS.len()];
+        for (i, pair) in pairs.iter_mut().enumerate() {
+            *pair = (self.flatus_idx[i], values[i]);
+        }
+        self.flatus.set_params(&pairs);
     }
 
     /// The engine's bend: the key's transposition, the wheel, and the sounding note's own bend.
@@ -847,7 +921,7 @@ impl Core {
         match self.mode {
             Mode::Sing => self.singer.sounding_note(),
             Mode::Play => self.play_keys.last().copied(),
-            Mode::Speak | Mode::Beatbox => self.last_on,
+            Mode::Speak | Mode::Beatbox | Mode::Flatus => self.last_on,
         }
     }
 
@@ -905,6 +979,21 @@ impl Core {
             }
             // by owner: see `beat_key`
             Mode::Beatbox => {}
+            Mode::Flatus => {
+                let call = self.params.flatus_call;
+                if call >= FLATUS_HELD {
+                    // the held voice: the gate follows the key, harder with velocity; the
+                    // creature fills a fresh pocket when the gate rises after rest
+                    self.flatus_keys.retain(|&k| k != midi);
+                    self.flatus_keys.push(midi);
+                    self.flatus.set_gate((velocity / 127.0).clamp(0.1, 1.0));
+                } else {
+                    // a call is a course of the physical controls; velocity scales its gate,
+                    // and the gate scales the push, so a harder key pushes harder
+                    let amp = 0.35 + 0.85 * (velocity / 127.0).clamp(0.0, 1.0);
+                    self.flatus.play_call(call as usize, None, amp);
+                }
+            }
         }
     }
 
@@ -914,6 +1003,13 @@ impl Core {
             // a line is a one-shot: it ends by itself, or when the next one cuts it
             Mode::Speak => {}
             Mode::Beatbox => {}
+            // a call is a one-shot too; only a held key gates the creature
+            Mode::Flatus => {
+                self.flatus_keys.retain(|&k| k != midi);
+                if self.flatus_keys.is_empty() {
+                    self.flatus.set_gate(0.0);
+                }
+            }
             Mode::Play => {
                 self.play_keys.retain(|&k| k != midi);
                 // fall back to the most recent note still held (legato)
@@ -938,6 +1034,11 @@ impl Core {
             self.hums.clear();
             let now = self.engine.clock();
             self.engine.release_at(HUM_TAG, now);
+        }
+        if self.mode == Mode::Flatus {
+            self.flatus.stop_call();
+            self.flatus.set_gate(0.0);
+            self.flatus_keys.clear();
         }
         self.update_gate();
     }
@@ -1190,6 +1291,14 @@ impl Core {
                 self.beat_hit(step);
             }
         }
+        if let Some(call) = p.flatus_call.take()
+            && self.mode == Mode::Flatus
+        {
+            self.flatus.play_call(call, None, 1.0);
+        }
+        if std::mem::take(&mut p.flatus_stop) && self.mode == Mode::Flatus {
+            self.flatus.stop_call();
+        }
         if std::mem::take(&mut p.speak_next) && self.mode == Mode::Speak {
             self.say_next(1.0);
         }
@@ -1324,6 +1433,13 @@ impl Core {
     }
 
     pub fn render(&mut self, out: &mut [f32]) {
+        if self.mode == Mode::Flatus {
+            self.flatus.render(out);
+            if self.params.studio_mic {
+                self.close_mic.process(out);
+            }
+            return;
+        }
         for left in &mut self.slide_landing {
             *left = left.saturating_sub(out.len());
         }
@@ -1352,7 +1468,7 @@ impl Core {
         let note = match self.mode {
             Mode::Sing => self.singer.sounding_note().map_or(-1, |m| m as i32),
             Mode::Play => self.play_keys.last().map_or(-1, |m| *m as i32),
-            Mode::Speak | Mode::Beatbox => -1,
+            Mode::Speak | Mode::Beatbox | Mode::Flatus => -1,
         };
         shared.note.store(note, Ordering::Relaxed);
         shared.note_serial.store(self.presses, Ordering::Relaxed);
@@ -1382,6 +1498,14 @@ impl Core {
             frame.labels = self.labels;
             frame.body = self.engine.info().body;
             frame.fresh = true;
+        }
+        if self.mode == Mode::Flatus {
+            self.flatus.telemetry(&mut self.flatus_tele);
+            if let Ok(mut frame) = shared.flatus.try_lock() {
+                std::mem::swap(&mut frame.tele, &mut self.flatus_tele);
+                std::mem::swap(&mut self.flatus_tele, &mut self.flatus_spare);
+                frame.fresh = true;
+            }
         }
     }
 

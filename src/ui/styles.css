@@ -2590,6 +2590,33 @@ input[type="range"]::-moz-range-thumb {
 .s-cparams { grid-area: cparams; }
 .s-airway { grid-area: airway; }
 
+/* ---------- Flatus (the plugin's creature page): the bestiary column without the gallery */
+.right-flatus {
+  grid-template-columns: minmax(0, 342fr) minmax(0, 342fr);
+  grid-template-rows: auto minmax(min-content, 196fr) auto auto;
+  grid-template-areas: "act act" "wf wf" "cparams cparams" "keys keys";
+}
+
+@media (max-width: 1100px) {
+  .right-flatus {
+    grid-template-rows: none;
+    grid-template-areas: "act act" "wf wf" "cparams cparams" "keys keys";
+  }
+  .right-flatus .screen-body {
+    min-height: 190px;
+  }
+  .right-flatus .s-keys-compact .screen-body {
+    min-height: 90px;
+  }
+}
+
+@media (max-width: 640px) {
+  .right-flatus {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "act" "cparams" "keys" "wf";
+  }
+}
+
 /* the airway's share is small; a lower floor keeps its row from stretching the others in a short window */
 .s-airway .screen-body {
   min-height: 80px;

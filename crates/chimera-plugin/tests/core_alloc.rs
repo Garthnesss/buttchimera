@@ -60,6 +60,15 @@ fn params() -> VoiceParams {
         studio_mic: false,
         restart: true,
         mpe: true,
+        flatus_push: 30.0,
+        flatus_eas: 20.0,
+        flatus_ias: 37.0,
+        flatus_gas: 100.0,
+        flatus_spread: 0.2,
+        flatus_size: 1.0,
+        flatus_mucus: 0.0,
+        flatus_shape: 0.0,
+        flatus_call: 1,
     }
 }
 

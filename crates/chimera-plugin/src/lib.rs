@@ -128,6 +128,33 @@ pub struct ChimeraParams {
     /// MIDI channels 1–15 are MPE note channels (lower zone)
     #[id = "mpe"]
     pub mpe: BoolParam,
+    /// Flatus mode: abdominal push (cmH2O)
+    #[id = "flatus_push"]
+    pub flatus_push: FloatParam,
+    /// Flatus mode: external sphincter command (cmH2O)
+    #[id = "flatus_eas"]
+    pub flatus_eas: FloatParam,
+    /// Flatus mode: internal sphincter tone (cmH2O)
+    #[id = "flatus_ias"]
+    pub flatus_ias: FloatParam,
+    /// Flatus mode: rectal gas volume (mL)
+    #[id = "flatus_gas"]
+    pub flatus_gas: FloatParam,
+    /// Flatus mode: cheek spread (0..1)
+    #[id = "flatus_spread"]
+    pub flatus_spread: FloatParam,
+    /// Flatus mode: body size (0.6..1.25)
+    #[id = "flatus_size"]
+    pub flatus_size: FloatParam,
+    /// Flatus mode: mucus adhesion (kPa)
+    #[id = "flatus_mucus"]
+    pub flatus_mucus: FloatParam,
+    /// Flatus mode: hole shape (-1 slit .. +1 puckered)
+    #[id = "flatus_shape"]
+    pub flatus_shape: FloatParam,
+    /// Flatus mode: what a note plays (a call, or the held voice)
+    #[id = "flatus_call"]
+    pub flatus_call: FloatParam,
     #[persist = "settings"]
     pub settings: RwLock<Settings>,
     /// the editor window's size (points)
@@ -185,6 +212,15 @@ impl Default for ChimeraParams {
             stereo_width: percent("Stereo Width", 0.0),
             restart: BoolParam::new("Restart Lyrics On Play", true),
             mpe: BoolParam::new("MPE", true),
+            flatus_push: FloatParam::new("Flatus Push", 30.0, FloatRange::Linear { min: 0.0, max: 80.0 }).with_step_size(0.5).with_unit(" cmH2O"),
+            flatus_eas: FloatParam::new("Flatus Ext. Sphincter", 20.0, FloatRange::Linear { min: 0.0, max: 250.0 }).with_step_size(0.5).with_unit(" cmH2O"),
+            flatus_ias: FloatParam::new("Flatus Int. Sphincter", 37.0, FloatRange::Linear { min: 0.0, max: 80.0 }).with_step_size(0.5).with_unit(" cmH2O"),
+            flatus_gas: FloatParam::new("Flatus Gas", 100.0, FloatRange::Linear { min: 10.0, max: 300.0 }).with_step_size(1.0).with_unit(" mL"),
+            flatus_spread: percent("Flatus Cheek Spread", 0.2),
+            flatus_size: FloatParam::new("Flatus Body Size", 1.0, FloatRange::Linear { min: 0.6, max: 1.25 }).with_step_size(0.01),
+            flatus_mucus: FloatParam::new("Flatus Mucus", 0.0, FloatRange::Linear { min: 0.0, max: 3.0 }).with_step_size(0.05).with_unit(" kPa"),
+            flatus_shape: FloatParam::new("Flatus Hole Shape", 0.0, FloatRange::Linear { min: -1.0, max: 1.0 }).with_step_size(0.01),
+            flatus_call: choice("Flatus Keys Play", 1, &["Squeak", "Rumble", "Staccato", "Clench", "Quiver", "Slow leak", "Held voice"]),
             settings: RwLock::new(Settings::default()),
             window: RwLock::new(bridge::WINDOW_DEFAULT),
         }
@@ -217,6 +253,15 @@ impl ChimeraParams {
             studio_mic: self.studio_mic.value() > 0.5,
             restart: self.restart.value(),
             mpe: self.mpe.value(),
+            flatus_push: self.flatus_push.value(),
+            flatus_eas: self.flatus_eas.value(),
+            flatus_ias: self.flatus_ias.value(),
+            flatus_gas: self.flatus_gas.value(),
+            flatus_spread: self.flatus_spread.value(),
+            flatus_size: self.flatus_size.value(),
+            flatus_mucus: self.flatus_mucus.value(),
+            flatus_shape: self.flatus_shape.value(),
+            flatus_call: self.flatus_call.value().round().clamp(0.0, 6.0) as u8,
         }
     }
 }

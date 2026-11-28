@@ -18,6 +18,8 @@ export const inPlugin = typeof window !== "undefined" && window.ipc !== undefine
 /** The host parameter behind each voice setting. Every other setting is saved with the project. */
 export const SOURCE_PARAMS: Record<string, string> = { pressure: "breath", tension: "pressed", brightness: "bright", breathiness: "breathy", roughness: "rough", fry: "fry", glide: "glide", vibratoRate: "vibrato_rate", vibratoDepth: "vibrato", glottisModel: "glottis_model", lossModel: "loss_model", fricativeModel: "fricative_model", resonanceTuning: "res_tuning", tractScale: "tract_scale", pharynxWarp: "pharynx_warp", belt: "belt", growl: "growl", throatMic: "throat_mic" };
 export const ARTIC_PARAMS: Record<string, string> = { epilarynx: "ring" };
+/** The host parameter behind each of Flatus mode's physical controls (the flatulence creature's parameter keys). */
+export const FLATUS_PARAMS: Record<string, string> = { push: "flatus_push", eas: "flatus_eas", ias: "flatus_ias", gas: "flatus_gas", spread: "flatus_spread", size: "flatus_size", mucus: "flatus_mucus", hole_shape: "flatus_shape" };
 
 /** The output gain parameter's range (dB), which the top bar's 0..1 slider spans. */
 const GAIN_MIN = -30, GAIN_MAX = 12;
@@ -112,6 +114,18 @@ export function sendToPlugin(m: ToWorklet): void {
     }
     case "stopSpeech":
       ipc({ type: "stopSpeech" });
+      break;
+    case "cparams": {
+      // Flatus mode's encoders and the wireframe butt's drags: each creature parameter is a
+      // host parameter there (the creature itself lives in Rust, beside the voice)
+      for (const [k, v] of Object.entries(m.values)) if (FLATUS_PARAMS[k]) setParam(FLATUS_PARAMS[k], v as number);
+      break;
+    }
+    case "call":
+      ipc({ type: "flatusCall", id: m.id });
+      break;
+    case "stopCall":
+      ipc({ type: "flatusStop" });
       break;
     case "beat":
     case "beatHit":

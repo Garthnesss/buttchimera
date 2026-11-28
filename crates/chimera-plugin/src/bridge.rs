@@ -157,6 +157,10 @@ enum Command {
     /// say the next line
     Speak,
     StopSpeech,
+    /// play this flatulence call, by id (the Flatus page's call pads)
+    FlatusCall { id: String },
+    /// stop the flatulence call sounding
+    FlatusStop,
     /// say this once (the consonant chart)
     SayIpa { ipa: String },
     Beat { steps: Option<Vec<Option<BeatStep>>>, preset: Option<String>, bpm: Option<f64>, swing: Option<f64>, playing: Option<bool> },
@@ -198,6 +202,7 @@ impl Bridge {
             "/poll" => Reply { status: 200, mime: "application/octet-stream", body: Cow::Owned(self.poll()) },
             "/state" => self.state(),
             "/params" => Reply::json(&self.param_values()),
+            "/flatus" => Reply::json(&self.shared.flatus.lock().unwrap_or_else(|e| e.into_inner()).tele),
             "/syllables" => Reply::json(&*self.shared.syllables.lock().unwrap_or_else(|e| e.into_inner())),
             "/speech" => Reply::json(&self.speech_lines()),
             _ if path.starts_with("/speech/") => self.spoken(&path["/speech/".len()..]),
@@ -460,6 +465,12 @@ impl Bridge {
             }
             Command::Speak => shared.edit(|p| p.speak_next = true),
             Command::StopSpeech => shared.edit(|p| p.stop_speech = true),
+            Command::FlatusCall { id } => {
+                if let Some(i) = chimera::creatures::creature_by_id("flatulence").and_then(|d| d.call_index(&id)) {
+                    shared.edit(|p| p.flatus_call = Some(i));
+                }
+            }
+            Command::FlatusStop => shared.edit(|p| p.flatus_stop = true),
             Command::Beat { steps, preset, bpm, swing, playing } => {
                 let steps = steps.map(|mut st| {
                     st.truncate(BeatPlayer::MAX_STEPS);
