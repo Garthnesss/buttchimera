@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key>
-  <string>ElfChimera</string>
+  <string>ButtChimera</string>
   <key>CFBundleIdentifier</key>
-  <string>com.elfworks.elfchimera.vst3</string>
+  <string>com.elfworks.buttchimera.vst3</string>
   <key>CFBundleName</key>
-  <string>ElfChimera</string>
+  <string>ButtChimera</string>
   <key>CFBundleDisplayName</key>
-  <string>ElfChimera</string>
+  <string>ButtChimera</string>
   <key>CFBundlePackageType</key>
   <string>BNDL</string>
   <key>CFBundleSignature</key>
@@ -25,7 +25,7 @@
   <key>LSMinimumSystemVersion</key>
   <string>11.0</string>
   <key>NSHumanReadableCopyright</key>
-  <string>MIT licence. Source: https://github.com/Garthnesss/ElfChimera</string>
+  <string>MIT licence. Source: https://github.com/Garthnesss/buttchimera</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>

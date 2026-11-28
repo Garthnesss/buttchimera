@@ -251,9 +251,9 @@ fn core_event(ev: &NoteEvent<()>) -> Option<Event> {
 }
 
 impl Plugin for Chimera {
-    const NAME: &'static str = "ElfChimera";
+    const NAME: &'static str = "ButtChimera";
     const VENDOR: &'static str = "ElfWorks";
-    const URL: &'static str = "https://github.com/Garthnesss/ElfChimera";
+    const URL: &'static str = "https://github.com/Garthnesss/buttchimera";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
@@ -287,7 +287,7 @@ impl Plugin for Chimera {
         self.core = rebuild(&self.params, &self.shared, self.params.voice(), fs);
         match &self.core {
             Some(core) => context.set_latency_samples(core.latency_samples()),
-            None => nih_error!("ElfChimera needs a sample rate of at least {MIN_SAMPLE_RATE} Hz; it stays silent"),
+            None => nih_error!("ButtChimera needs a sample rate of at least {MIN_SAMPLE_RATE} Hz; it stays silent"),
         }
         self.mono = vec![0.0; config.max_buffer_size as usize];
         self.stereo = StereoBaffle::new(fs);
@@ -370,8 +370,8 @@ impl Plugin for Chimera {
 }
 
 impl ClapPlugin for Chimera {
-    const CLAP_ID: &'static str = "com.elfworks.elfchimera";
-    const CLAP_DESCRIPTION: Option<&'static str> = Some("Physical-modelling singing voice with selectable classic physics");
+    const CLAP_ID: &'static str = "com.elfworks.buttchimera";
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("Physical-modelling flatulence and singing voice from simulated airways");
     const CLAP_MANUAL_URL: Option<&'static str> = Some(Self::URL);
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::Instrument, ClapFeature::Synthesizer, ClapFeature::Mono, ClapFeature::Stereo];

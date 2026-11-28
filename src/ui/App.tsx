@@ -54,8 +54,8 @@ function TopBar() {
   return (
     <header className="topbar">
       <div className="brand">
-        <span className="wordmark">ElfChimera</span>
-        <span className="tagline">A voice grown from a simulated airway</span>
+        <span className="wordmark">ButtChimera</span>
+        <span className="tagline">FLATUS ANI · THE OTHER AIRWAY</span>
       </div>
       <Segmented<Mode>
         label="Mode"
@@ -91,12 +91,12 @@ function TopBar() {
           </span>
         ) : null}
         {!inPlugin && (
-          <a className="plugin-link" href="/plugin/" title="CHIMERA as a CLAP, VST3 and AU plugin for your DAW">
+          <a className="plugin-link" href="/plugin/" title="ButtChimera as a CLAP, VST3 and AU plugin for your DAW">
             Plugin
           </a>
         )}
         {!inPlugin && (
-          <a className="repo-link" href="https://github.com/Garthnesss/ElfChimera" target="_blank" rel="noreferrer" aria-label="Source code on GitHub" title="Source code on GitHub">
+          <a className="repo-link" href="https://github.com/Garthnesss/buttchimera" target="_blank" rel="noreferrer" aria-label="Source code on GitHub" title="Source code on GitHub">
             <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
               <path
                 fill="currentColor"

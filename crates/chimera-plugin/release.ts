@@ -42,13 +42,13 @@ const base = baseArg ?? `https://github.com/${repo}/releases/download/${tag}`;
 
 const systems = {
   macos: {
-    file: "CHIMERA-macos.zip",
+    file: "ButtChimera-macos.zip",
     minimum_system: "11.0",
     architectures: ["arm64", "x86_64"],
     bundles: [
-      { format: "clap", path: "CHIMERA/CHIMERA.clap", install: "~/Library/Audio/Plug-Ins/CLAP" },
-      { format: "vst3", path: "CHIMERA/CHIMERA.vst3", install: "~/Library/Audio/Plug-Ins/VST3" },
-      { format: "au", path: "CHIMERA/CHIMERA.component", install: "~/Library/Audio/Plug-Ins/Components" },
+      { format: "clap", path: "ButtChimera/ButtChimera.clap", install: "~/Library/Audio/Plug-Ins/CLAP" },
+      { format: "vst3", path: "ButtChimera/ButtChimera.vst3", install: "~/Library/Audio/Plug-Ins/VST3" },
+      { format: "au", path: "ButtChimera/ButtChimera.component", install: "~/Library/Audio/Plug-Ins/Components" },
     ],
   },
   linux: {
@@ -74,7 +74,7 @@ for (const [system, { file, ...rest }] of Object.entries(systems)) {
 }
 if (sums.length === 0) throw new Error(`no ${Object.values(systems).map((s) => s.file).join(" or ")} in ${dir}`);
 
-const manifest = { schema: 1, name: "CHIMERA", id: "com.github.jamesondh.chimera", version, homepage: "https://chimera.audio/plugin/", platforms };
+const manifest = { schema: 1, name: "ButtChimera", id: "com.github.jamesondh.chimera", version, homepage: "https://chimera.audio/plugin/", platforms };
 writeFileSync(join(dir, "SHA256SUMS"), sums.join(""));
 writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 console.log(`manifest.json for ${version}: ${Object.keys(platforms).join(", ")}`);

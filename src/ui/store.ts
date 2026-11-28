@@ -178,8 +178,9 @@ export const useStore = create<State>((set, get) => ({
   hold: false,
   heldNotes: [],
   view: { pressure: true, particles: true, grid: false, calipers: true, threeD: false },
-  // the app opens on Sing: hearing a song is the quickest way in (the plugin opens there too)
-  mode: "sing",
+  // ButtChimera opens on the Bestiary, on the flatulence creature: the wireframe butt is the
+  // instrument. (The plugin still opens on Sing: its saved-settings mode has no bestiary.)
+  mode: "bestiary",
   setMode: (m) => {
     const prev = get().mode;
     if (prev === m) return;
@@ -226,7 +227,7 @@ export const useStore = create<State>((set, get) => ({
     }
     updateGate(get());
   },
-  creature: "songbird",
+  creature: "flatulence",
   cparams: {},
   keyCall: null,
   setKeyCall: (id) => {
